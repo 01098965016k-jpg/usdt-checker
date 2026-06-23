@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRON USDT & TRX 综合资产看板</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        body {
+            background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+        }
+        .loading-spinner {
+            border: 2.5px solid rgba(59, 130, 246, 0.1);
+            border-radius: 50%;
+            border-top: 2.5px solid #3b82f6;
+            width: 20px;
+            height: 20px;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .toast {
+            position: fixed;
+            bottom: 24px;
+            left: 50%;
+            transform: translateX(-50%) translateY(100px);
+            opacity: 0;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .toast.show {
+            transform: translateX(-50%) translateY(0);
+            opacity: 1;
+        }
+        #mottoText {
+            transition: opacity 0.1s ease-in-out;
+        }
+        .motto-fade-out {
+            opacity: 0;
+        }
+        .refresh-spin {
+            animation: spin 0.6s ease-in-out;
+        }
+    </style>
+</head>
+<body class="font-sans min-h-screen flex flex-col text-slate-800">
+
+    <header class="bg-white/80 backdrop-blur-md sticky top-0 z-50 border-b border-slate-200/80">
+        <div class="max-w-5xl mx-auto px-4 py-3.5 flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div class="flex items-center space-x-3 shrink-0">
+                <div class="bg-gradient-to-br from-red-500 to-rose-600 text-white px-2.5 py-1 rounded-lg font-black text-sm tracking-wider shadow-sm shadow-red-200">
+                    TRON
+                </div>
+                <h1 class="text-lg font-bold tracking-tight bg-gradient-to-r from-slate-900 to-slate-700 bg-clip-text text-transparent">
+                    我是小眼睛
+                </h1>
+                <span class="text-[10px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200/60">
+                    Mainnet
+                </span>
+            </div>
+            
+            <div class="flex-grow md:max-w-xl bg-amber-50/60 border border-amber-200/50 rounded-xl px-4 py-2 flex items-center space-x-2 shadow-inner overflow-hidden">
+                <span class="text-base shrink-0 select-none animate-bounce"></span>
+                <div class="text-xs font-medium text-amber-800/90 truncate tracking-wide" id="mottoText">
+                    正在加载今日能量...
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow max-w-5xl w-full mx-auto px-4 py-8">
+        
+        <div class="bg-white rounded-2xl border border-slate-200/80 shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] p-6 mb-6">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mb-5">
+                <div class="md:col-span-2">
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">波场钱包地址</label>
+                    <input type="text" id="addressInput" placeholder="请输入以 T 开头的 34 位波场地址" 
+                           class="w-full pl-4 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all text-sm font-mono text-slate-800 placeholder-slate-400">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Trongrid API Key <span class="text-slate-400 font-normal">(可选)</span></label>
+                    <input type="password" id="apiKeyInput" placeholder="高频查询建议填写" 
+                           class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none transition-all text-sm text-slate-800 placeholder-slate-400">
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2 border-t border-slate-100">
+                <div class="flex items-center space-x-2 text-sm text-slate-600 w-full sm:w-auto">
+                    <span>展现最近</span>
+                    <select id="limitSelect" onchange="handleLimitChange()" class="border border-slate-200 rounded-xl px-3 py-1.5 bg-slate-50 text-slate-700 font-medium outline-none focus:border-blue-500 transition-all text-xs cursor-pointer">
+                        <option value="10">10 条记录</option>
+                        <option value="20" selected>20 条记录</option>
+                        <option value="50">50 条记录</option>
+                        <option value="100">100 条记录</option>
+                    </select>
+                </div>
+                <button onclick="executeFullQuery()" id="searchBtn"
+                        class="w-full sm:w-auto bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-medium text-sm px-7 py-3 rounded-xl transition-all duration-200 shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-[0.98] cursor-pointer flex items-center justify-center">
+                    <span>开始穿透查询</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="statusMessage" class="hidden p-4 rounded-xl mb-6 text-sm text-center font-medium shadow-sm transition-all duration-300"></div>
+
+        <div id="skeletonContainer" class="hidden space-y-6 mb-6">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="bg-slate-200/70 rounded-2xl p-6 animate-pulse">
+                    <div class="h-3 w-16 bg-slate-300/70 rounded mb-3"></div>
+                    <div class="h-8 w-36 bg-slate-300/70 rounded mb-2"></div>
+                    <div class="h-3 w-28 bg-slate-300/70 rounded"></div>
+                </div>
+                <div class="bg-slate-200/70 rounded-2xl p-6 animate-pulse">
+                    <div class="h-3 w-16 bg-slate-300/70 rounded mb-3"></div>
+                    <div class="h-8 w-36 bg-slate-300/70 rounded mb-2"></div>
+                    <div class="h-3 w-28 bg-slate-300/70 rounded"></div>
+                </div>
+            </div>
+        </div>
+
+        <div id="balanceContainer" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+            <div class="bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-6 border border-slate-700/50 shadow-md text-white relative overflow-hidden group">
+                <div class="absolute -right-6 -bottom-6 text-slate-700/20 text-8xl font-black select-none group-hover:scale-110 transition-transform duration-300">TRX</div>
+                <p class="text-xs font-semibold tracking-wider text-slate-400 uppercase mb-1">TRX 可用余额</p>
+                <p class="text-3xl font-black tracking-tight" id="trxBalance">0.00 <span class="text-lg font-medium text-slate-400">TRX</span></p>
+                <div class="mt-3 text-[11px] text-slate-400 flex items-center space-x-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-red-500"></span>
+                    <span>用于燃烧或作为链上转账矿工费</span>
+                </div>
+                <div id="trxPriceLine" class="mt-2 text-[11px] text-slate-500 hidden">
+                    ≈ $<span id="trxUsdValue">0.00</span> USD
+                </div>
+            </div>
+            <div class="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] relative overflow-hidden group">
+                <div class="absolute -right-4 -bottom-6 text-slate-100 text-8xl font-black select-none group-hover:scale-110 transition-transform duration-300">USDT</div>
+                <p class="text-xs font-semibold tracking-wider text-slate-400 uppercase mb-1">USDT 账户余额 (TRC-20)</p>
+                <p class="text-3xl font-black tracking-tight text-emerald-600" id="usdtBalance">0.00 <span class="text-lg font-medium text-slate-400">USDT</span></p>
+                <div class="mt-3 text-[11px] text-slate-400 flex items-center space-x-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                    <span>官方合约：TR7NHqj...8otSzgjLj6t</span>
+                </div>
+            </div>
+        </div>
+
+        <div id="filterContainer" class="hidden grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+            <div class="md:col-span-1 bg-white border border-slate-200/80 rounded-2xl p-4 shadow-[0_4px_15px_-3px_rgba(0,0,0,0.04)] flex justify-around items-center">
+                <div class="text-center w-1/2 border-r border-slate-100">
+                    <p id="incomeLabel" class="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-0.5">期间总入账</p>
+                    <p id="todayIncomeText" class="text-base font-bold text-emerald-600 truncate">+0.00</p>
+                </div>
+                <div class="text-center w-1/2">
+                    <p id="outcomeLabel" class="text-[11px] font-bold tracking-wider text-slate-400 uppercase mb-0.5">期间总出账</p>
+                    <p id="todayOutcomeText" class="text-base font-bold text-rose-600 truncate">-0.00</p>
+                </div>
+            </div>
+            <div class="md:col-span-2 bg-white border border-slate-200/80 rounded-2xl p-4 shadow-[0_4px_15px_-3px_rgba(0,0,0,0.04)] flex flex-col justify-center gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">时间维度筛选:</span>
+                    <div class="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl">
+                        <button onclick="changeTimeFilter('all')" id="btn-filter-all" class="text-xs px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors bg-white text-blue-600 shadow-xs">全部</button>
+                        <button onclick="changeTimeFilter('today')" id="btn-filter-today" class="text-xs px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors text-slate-600 hover:text-slate-900">今天</button>
+                        <button onclick="changeTimeFilter('yesterday')" id="btn-filter-yesterday" class="text-xs px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors text-slate-600 hover:text-slate-900">昨天</button>
+                        <button onclick="changeTimeFilter('week')" id="btn-filter-week" class="text-xs px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors text-slate-600 hover:text-slate-900">近一周</button>
+                        <button onclick="changeTimeFilter('month')" id="btn-filter-month" class="text-xs px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors text-slate-600 hover:text-slate-900">近一个月</button>
+                        <button onclick="changeTimeFilter('custom')" id="btn-filter-custom" class="text-xs px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors text-slate-600 hover:text-slate-900">自定义</button>
+                    </div>
+                </div>
+                <div id="customTimePanel" class="hidden flex flex-wrap items-center gap-2 pt-2 border-t border-slate-50 justify-end">
+                    <input type="date" id="customStartDate" onchange="applyCustomDateFilter()" class="border border-slate-200 bg-slate-50 text-slate-700 text-xs rounded-lg px-2.5 py-1.5 outline-none focus:border-blue-500">
+                    <span class="text-slate-400 text-xs">至</span>
+                    <input type="date" id="customEndDate" onchange="applyCustomDateFilter()" class="border border-slate-200 bg-slate-50 text-slate-700 text-xs rounded-lg px-2.5 py-1.5 outline-none focus:border-blue-500">
+                </div>
+            </div>
+        </div>
+
+        <div id="resultContainer" class="hidden bg-white rounded-2xl border border-slate-200/80 shadow-[0_4px_20px_-4px_rgba(0,0,0,0.05)] overflow-hidden">
+            <div class="px-6 py-4 bg-slate-50/50 border-b border-slate-200/60 flex justify-between items-center">
+                <div class="flex items-center space-x-3">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <h3 class="font-bold text-slate-700 text-sm tracking-tight">最近 USDT 账户交易流水</h3>
+                    <button onclick="handleRefresh(this)" class="flex items-center justify-center bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200/60 rounded-lg p-1.5 transition-all duration-200 shadow-sm group/btn active:scale-95 cursor-pointer" title="刷新流水">
+                        <svg id="refreshIcon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"></path>
+                        </svg>
+                    </button>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span id="recordCount" class="text-xs bg-blue-50 border border-blue-100 text-blue-600 font-semibold px-2.5 py-1 rounded-lg">0 条</span>
+                    <button id="exportCsvBtn" onclick="exportCsv()" class="hidden text-xs bg-emerald-50 border border-emerald-200 text-emerald-600 font-semibold px-2.5 py-1 rounded-lg hover:bg-emerald-100 transition-colors cursor-pointer">导出 CSV</button>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto hidden md:block">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-50 text-slate-400 text-[11px] font-bold uppercase tracking-wider border-b border-slate-200/60">
+                            <th class="px-6 py-3">类型</th>
+                            <th class="px-6 py-3">金额 (USDT)</th>
+                            <th class="px-6 py-3">交易对手 (Counterparty)</th>
+                            <th class="px-6 py-3">交易哈希 / 确认时间</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="divide-y divide-slate-100 text-slate-700"></tbody>
+                </table>
+            </div>
+
+            <div id="cardContainer" class="block md:hidden divide-y divide-slate-100"></div>
+        </div>
+
+    </main>
+
+    <footer class="bg-white border-t border-slate-200/60 py-6 mt-12">
+        <div class="max-w-5xl mx-auto px-4 text-center text-xs text-slate-400 font-medium">
+            &copy; 2026 TRON Asset Dashboard. 纯前端轻量化沙箱运行，保障隐私安全.
+        </div>
+    </footer>
+
+    <div id="toast" class="toast bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg z-50 flex items-center space-x-1">
+        <span></span> <span id="toastText">复制成功</span>
+    </div>
+
+    <script>
+        const USDT_CONTRACT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+        const mottos = [
+            "每一发奋努力的背后，必有加倍的赏赐。", "路虽远，行则将至；事虽难，做则必成。", "不要等待机会，而要创造机会。",
+            "成功的捷径，就是坚定不移地走完长远的路。", "昨天的失败是今天的路标，今天的努力是明天的基石。",
+            "星光不问赶路人，时光不负有心人。", "唯有热爱，可抵岁月漫长。", "保持热爱，奔赴下一场山海。"
+        ];
+
+        let trxUsdPrice = null;
+        let lastTxList = []; 
+        let lastAddress = '';
+        let currentTimeFilter = 'all';
+
+        function updateMotto() {
+            const mottoText = document.getElementById('mottoText');
+            mottoText.classList.add('motto-fade-out');
+            setTimeout(() => {
+                const randomIndex = Math.floor(Math.random() * mottos.length);
+                mottoText.innerText = mottos[randomIndex];
+                mottoText.classList.remove('motto-fade-out');
+            }, 500);
+        }
+
+        function formatTime(timestamp) {
+            return new Date(timestamp).toLocaleString();
+        }
+
+        function shortenAddress(addr) {
+            if (!addr) return '';
+            return addr.substring(0, 6) + '...' + addr.substring(addr.length - 6);
+        }
+
+        function triggerToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastText').innerText = msg;
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2000);
+        }
+
+        function showStatus(text, type) {
+            const el = document.getElementById('statusMessage');
+            el.className = 'p-4 rounded-xl mb-6 text-sm text-center font-medium block border transition-all duration-300 ';
+            if (type === 'error') {
+                el.className += 'bg-rose-50 text-rose-700 border-rose-200/60';
+                el.innerText = text;
+            } else if (type === 'loading') {
+                el.className += 'bg-blue-50 text-blue-700 border-blue-200/60 flex items-center justify-center space-x-2';
+                el.innerHTML = '<div class="loading-spinner"></div> <span class="tracking-wide">' + text + '</span>';
+            } else {
+                el.className += 'bg-slate-50 text-slate-600 border-slate-200/60';
+                el.innerText = text;
+            }
+        }
+
+        function hideStatus() {
+            document.getElementById('statusMessage').classList.add('hidden');
+        }
+
+        function saveStateToHash(address, apiKey, limit) {
+            const params = new URLSearchParams();
+            if (address) params.set('address', address);
+            if (apiKey) params.set('api_key', apiKey);
+            if (limit) params.set('limit', limit);
+            window.location.hash = params.toString() ? '#' + params.toString() : '';
+        }
+
+        function loadStateFromHash() {
+            const hash = window.location.hash.slice(1);
+            if (!hash) return;
+            const params = new URLSearchParams(hash);
+            const address = params.get('address');
+            const apiKey = params.get('api_key');
+            const limit = params.get('limit');
+            if (address) document.getElementById('addressInput').value = address;
+            if (apiKey) document.getElementById('apiKeyInput').value = apiKey;
+            if (limit) {
+                const select = document.getElementById('limitSelect');
+                if (select.querySelector('option[value="' + limit + '"]')) {
+                    select.value = limit;
+                }
+            }
+        }
+
+        async function fetchTrxPrice() {
+            try {
+                const res = await axios.get('https://api.coingecko.com/api/v3/simple/price', {
+                    params: { ids: 'tron', vs_currencies: 'usd' }
+                });
+                trxUsdPrice = res.data.tron.usd;
+            } catch (e) {
+                console.warn('Failed to fetch TRX price');
+            }
+        }
+
+        function showSkeleton() {
+            document.getElementById('skeletonContainer').classList.remove('hidden');
+            document.getElementById('balanceContainer').classList.add('hidden');
+            document.getElementById('filterContainer').classList.add('hidden');
+            document.getElementById('resultContainer').classList.add('hidden');
+        }
+
+        function hideSkeleton() {
+            document.getElementById('skeletonContainer').classList.add('hidden');
+        }
+
+        function handleRefresh(btnElement) {
+            const icon = document.getElementById('refreshIcon');
+            if (!icon) return;
+            icon.classList.add('refresh-spin');
+            setTimeout(() => icon.classList.remove('refresh-spin'), 600);
+            executeFullQuery();
+        }
+
+        // 联动修复：当改变了最大展现记录数时，自动重新抓取链上更深的内容
+        function handleLimitChange() {
+            const address = document.getElementById('addressInput').value.trim();
+            if (address && address.startsWith('T') && address.length === 34) {
+                executeFullQuery();
+            }
+        }
+
+        function changeTimeFilter(filterType) {
+            currentTimeFilter = filterType;
+            
+            const types = ['all', 'today', 'yesterday', 'week', 'month', 'custom'];
+            types.forEach(t => {
+                const btn = document.getElementById('btn-filter-' + t);
+                if (t === filterType) {
+                    btn.className = "text-xs px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors bg-white text-blue-600 shadow-xs";
+                } else {
+                    btn.className = "text-xs px-3 py-1.5 rounded-lg font-medium cursor-pointer transition-colors text-slate-600 hover:text-slate-900";
+                }
+            });
+
+            const labelMap = {
+                'all': '所选期间总', 'today': '今日总', 'yesterday': '昨日总',
+                'week': '近一周总', 'month': '近一个月总', 'custom': '自定义期间总'
+            };
+            document.getElementById('incomeLabel').innerText = (labelMap[filterType] || '期间总') + '入账';
+            document.getElementById('outcomeLabel').innerText = (labelMap[filterType] || '期间总') + '出账';
+
+            const customPanel = document.getElementById('customTimePanel');
+            if (filterType === 'custom') {
+                customPanel.classList.remove('hidden');
+            } else {
+                customPanel.classList.add('hidden');
+                filterAndRenderData();
+            }
+        }
+
+        function applyCustomDateFilter() {
+            if (currentTimeFilter === 'custom') {
+                filterAndRenderData();
+            }
+        }
+
+        function filterAndRenderData() {
+            if (!lastTxList || lastTxList.length === 0) return;
+
+            const now = new Date();
+            const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0).getTime();
+            const endOfToday = startOfToday + 24 * 60 * 60 * 1000 - 1;
+
+            let filteredList = [];
+
+            if (currentTimeFilter === 'all') {
+                filteredList = lastTxList;
+            } else if (currentTimeFilter === 'today') {
+                const safeStartOfToday = startOfToday - (5 * 60 * 1000); 
+                filteredList = lastTxList.filter(tx => tx.block_timestamp >= safeStartOfToday && tx.block_timestamp <= endOfToday);
+            } else if (currentTimeFilter === 'yesterday') {
+                const startOfYesterday = startOfToday - 24 * 60 * 60 * 1000;
+                const endOfYesterday = startOfToday - 1;
+                filteredList = lastTxList.filter(tx => tx.block_timestamp >= startOfYesterday && tx.block_timestamp <= endOfYesterday);
+            } else if (currentTimeFilter === 'week') {
+                const oneWeekAgo = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+                filteredList = lastTxList.filter(tx => tx.block_timestamp >= oneWeekAgo);
+            } else if (currentTimeFilter === 'month') {
+                const oneMonthAgo = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+                filteredList = lastTxList.filter(tx => tx.block_timestamp >= oneMonthAgo);
+            } else if (currentTimeFilter === 'custom') {
+                const startInput = document.getElementById('customStartDate').value;
+                const endInput = document.getElementById('customEndDate').value;
+
+                let startMs = 0;
+                let endMs = Infinity;
+
+                if (startInput) {
+                    const parts = startInput.split('-');
+                    startMs = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), 0, 0, 0, 0).getTime();
+                    startMs = startMs - (5 * 60 * 1000);
+                }
+                if (endInput) {
+                    const parts = endInput.split('-');
+                    endMs = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]), 23, 59, 59, 999).getTime();
+                }
+
+                filteredList = lastTxList.filter(tx => tx.block_timestamp >= startMs && tx.block_timestamp <= endMs);
+            }
+
+            calculateDynamicStats(filteredList, lastAddress);
+            renderData(filteredList, lastAddress);
+        }
+
+        function calculateDynamicStats(targetList, myAddress) {
+            let totalIncome = 0;
+            let totalOutcome = 0;
+
+            targetList.forEach(tx => {
+                const val = parseInt(tx.value) / 1000000;
+                if (tx.to === myAddress) {
+                    totalIncome += val;
+                } else if (tx.from === myAddress) {
+                    totalOutcome += val;
+                }
+            });
+
+            document.getElementById('todayIncomeText').innerText = '+' + totalIncome.toFixed(2);
+            document.getElementById('todayOutcomeText').innerText = '-' + totalOutcome.toFixed(2);
+        }
+
+        function exportCsv() {
+            if (!lastTxList.length) return;
+            const address = lastAddress;
+            let csv = '\uFEFF类型,金额(USDT),交易对手,交易哈希,确认时间\n';
+            lastTxList.forEach(function(tx) {
+                const isIncome = tx.to === address;
+                const type = isIncome ? '转入' : '转出';
+                const amount = (isIncome ? '+' : '-') + (parseInt(tx.value) / 1000000).toFixed(2);
+                const counterparty = isIncome ? tx.from : tx.to;
+                const time = new Date(tx.block_timestamp).toISOString();
+                csv += [type, amount, counterparty, tx.transaction_id, time].map(function(c) { return '"' + c + '"'; }).join(',') + '\n';
+            });
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'tron_usdt_' + address + '_' + Date.now() + '.csv';
+            a.click();
+            URL.revokeObjectURL(url);
+            triggerToast('CSV 已导出');
+        }
+
+        async function executeFullQuery() {
+            const address = document.getElementById('addressInput').value.trim();
+            const apiKey = document.getElementById('apiKeyInput').value.trim();
+            const limit = document.getElementById('limitSelect').value;
+
+            if (!address) {
+                showStatus('请输入一个有效的 TRON 钱包地址', 'error');
+                return;
+            }
+            if (!address.startsWith('T') || address.length !== 34) {
+                showStatus('地址格式错误：TRON 地址必须以 T 开头且为 34 位字符', 'error');
+                return;
+            }
+
+            saveStateToHash(address, apiKey, limit);
+            showSkeleton();
+            showStatus('正在穿透波场网络检索最新资产与流水数据...', 'loading');
+            document.getElementById('searchBtn').disabled = true;
+
+            const headers = apiKey ? { 'TRON-PRO-API-KEY': apiKey } : {};
+            try {
+                const accountUrl = 'https://api.trongrid.io/v1/accounts/' + address;
+                const txUrl = 'https://api.trongrid.io/v1/accounts/' + address + '/transactions/trc20';
+
+                const [accountRes, txRes] = await Promise.all([
+                    axios.get(accountUrl, { headers: headers }),
+                    axios.get(txUrl, { params: { only_confirmed: true, contract_address: USDT_CONTRACT, limit: limit }, headers: headers })
+                ]);
+                hideSkeleton();
+
+                parseAndRenderBalance(accountRes.data);
+
+                if (!txRes.data || !txRes.data.success) {
+                    throw new Error('流水账单节点网关响应异常');
+                }
+
+                lastTxList = txRes.data.data || [];
+                lastAddress = address;
+
+                document.getElementById('filterContainer').classList.remove('hidden');
+                filterAndRenderData();
+
+            } catch (error) {
+                hideSkeleton();
+                console.error(error);
+                let errMsg = '查询失败，请检查网络或稍后重试。';
+                if (error.response && error.response.status === 403) {
+                    errMsg = '请求被拒绝 (403)。公共接口频次超限，建议配置您自己的 Trongrid API Key。';
+                } else if (error.message) {
+                    errMsg = '异常原因: ' + error.message;
+                }
+                showStatus(errMsg, 'error');
+            } finally {
+                document.getElementById('searchBtn').disabled = false;
+            }
+        }
+
+        function parseAndRenderBalance(accountData) {
+            const balanceContainer = document.getElementById('balanceContainer');
+            const trxEl = document.getElementById('trxBalance');
+            const usdtEl = document.getElementById('usdtBalance');
+            const trxPriceLine = document.getElementById('trxPriceLine');
+            const trxUsdValue = document.getElementById('trxUsdValue');
+            
+            if (!accountData || !accountData.success || !accountData.data || accountData.data.length === 0) {
+                trxEl.innerHTML = '0.00 <span class="text-lg font-medium text-slate-400">TRX</span>';
+                usdtEl.innerHTML = '0.00 <span class="text-lg font-medium text-slate-400">USDT</span>';
+                balanceContainer.classList.remove('hidden');
+                trxPriceLine.classList.add('hidden');
+                return;
+            }
+
+            const details = accountData.data[0];
+            const trxRaw = details.balance || 0;
+            const trxFormatted = (trxRaw / 1000000).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+            trxEl.innerHTML = trxFormatted + ' <span class="text-sm font-medium text-slate-400">TRX</span>';
+
+            if (trxUsdPrice !== null) {
+                const usdVal = (trxRaw / 1000000 * trxUsdPrice).toFixed(2);
+                trxUsdValue.textContent = usdVal;
+                trxPriceLine.classList.remove('hidden');
+            } else {
+                trxPriceLine.classList.add('hidden');
+            }
+
+            let usdtFormatted = '0.00';
+            if (details.trc20 && Array.isArray(details.trc20)) {
+                const usdtObj = details.trc20.find(function(item) {
+                    return Object.keys(item)[0] === USDT_CONTRACT;
+                });
+                if (usdtObj) {
+                    const usdtRaw = Object.values(usdtObj)[0];
+                    usdtFormatted = (usdtRaw / 1000000).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+                }
+            }
+            usdtEl.innerHTML = usdtFormatted + ' <span class="text-sm font-medium text-slate-400">USDT</span>';
+            balanceContainer.classList.remove('hidden');
+        }
+
+        function renderData(txList, myAddress) {
+            const tableBody = document.getElementById('tableBody');
+            const cardContainer = document.getElementById('cardContainer');
+            const resultContainer = document.getElementById('resultContainer');
+            const recordCount = document.getElementById('recordCount');
+            const exportBtn = document.getElementById('exportCsvBtn');
+
+            tableBody.innerHTML = '';
+            cardContainer.innerHTML = '';
+
+            if (!txList || txList.length === 0) {
+                recordCount.innerText = '0 条流水';
+                tableBody.innerHTML = '<tr><td colspan="4" class="px-6 py-10 text-center text-sm text-slate-400">暂无符合当前时间范围的流水记录</td></tr>';
+                cardContainer.innerHTML = '<div class="p-8 text-center text-sm text-slate-400">暂无符合当前时间范围的流水记录</div>';
+                resultContainer.classList.remove('hidden');
+                return;
+            }
+
+            hideStatus();
+            recordCount.innerText = txList.length + ' 条流水';
+            resultContainer.classList.remove('hidden');
+            exportBtn.classList.remove('hidden');
+
+            txList.forEach(function(tx) {
+                const isIncome = tx.to === myAddress;
+                const typeText = isIncome ? '转入' : '转出';
+                const typeClass = isIncome ? 'bg-emerald-50 text-emerald-700 border-emerald-200/50' : 'bg-rose-50 text-rose-700 border-rose-200/50';
+                const amountSign = isIncome ? '+' : '-';
+                const amountClass = isIncome ? 'text-emerald-600' : 'text-slate-800';
+                const counterparty = isIncome ? tx.from : tx.to;
+                const amount = (parseInt(tx.value) / 1000000).toFixed(2);
+                const timeStr = formatTime(tx.block_timestamp);
+
+                // --- Desktop table row ---
+                var tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50/60 transition-colors duration-150 group';
+
+                var td1 = document.createElement('td');
+                td1.className = 'px-6 py-4.5';
+                var typeSpan = document.createElement('span');
+                typeSpan.className = 'px-2.5 py-1 rounded-lg text-xs font-bold border ' + typeClass;
+                typeSpan.textContent = typeText;
+                td1.appendChild(typeSpan);
+                tr.appendChild(td1);
+
+                var td2 = document.createElement('td');
+                td2.className = 'px-6 py-4.5 text-base font-semibold tracking-tight ' + amountClass;
+                td2.innerHTML = amountSign + amount + ' <span class="text-xs font-medium text-slate-400">USDT</span>';
+                tr.appendChild(td2);
+
+                var td3 = document.createElement('td');
+                td3.className = 'px-6 py-4.5 font-mono text-xs text-slate-500';
+                var cpWrap = document.createElement('div');
+                cpWrap.className = 'flex items-center space-x-1.5';
+                var cpSpan = document.createElement('span');
+                cpSpan.className = 'bg-slate-100 px-2 py-1 rounded-md text-slate-600';
+                cpSpan.textContent = shortenAddress(counterparty);
+                cpSpan.title = counterparty;
+                cpWrap.appendChild(cpSpan);
+                var cpBtn = document.createElement('button');
+                cpBtn.className = 'opacity-0 group-hover:opacity-100 text-blue-500 hover:text-blue-600 transition-opacity cursor-pointer text-xs font-sans whitespace-nowrap';
+                cpBtn.textContent = '复制';
+                cpBtn.onclick = function() {
+                    navigator.clipboard.writeText(counterparty);
+                    triggerToast('地址已复制');
+                };
+                cpWrap.appendChild(cpBtn);
+                td3.appendChild(cpWrap);
+                tr.appendChild(td3);
+
+                var td4 = document.createElement('td');
+                td4.className = 'px-6 py-4.5';
+                var txWrap = document.createElement('div');
+                txWrap.className = 'flex items-center space-x-1.5';
+                
+                var txDiv = document.createElement('div');
+                txDiv.className = 'text-xs font-mono text-blue-500 truncate max-w-[150px]';
+                txDiv.title = tx.transaction_id;
+                var txLink = document.createElement('a');
+                txLink.href = 'https://tronscan.org/#/transaction/' + tx.transaction_id;
+                txLink.target = '_blank';
+                txLink.className = 'hover:underline hover:text-blue-600';
+                txLink.textContent = shortenAddress(tx.transaction_id);
+                txDiv.appendChild(txLink);
+                txWrap.appendChild(txDiv);
+
+                var txBtn = document.createElement('button');
+                txBtn.className = 'opacity-0 group-hover:opacity-100 text-blue-500 hover:text-blue-600 transition-opacity cursor-pointer text-xs font-sans whitespace-nowrap';
+                txBtn.textContent = '复制';
+                txBtn.onclick = function() {
+                    navigator.clipboard.writeText(tx.transaction_id);
+                    triggerToast('哈希值已复制');
+                };
+                txWrap.appendChild(txBtn);
+                td4.appendChild(txWrap);
+
+                var timeDiv = document.createElement('div');
+                timeDiv.className = 'text-[11px] text-slate-400 mt-1 font-medium';
+                timeDiv.textContent = timeStr;
+                td4.appendChild(timeDiv);
+                tr.appendChild(td4);
+                tableBody.appendChild(tr);
+
+                // --- Mobile card ---
+                var card = document.createElement('div');
+                card.className = 'p-5 space-y-3 bg-white hover:bg-slate-50/40 transition-colors';
+
+                var cardHeader = document.createElement('div');
+                cardHeader.className = 'flex justify-between items-center';
+                var cardTypeSpan = document.createElement('span');
+                cardTypeSpan.className = 'px-2.5 py-0.5 rounded-lg text-xs font-bold border ' + typeClass;
+                cardTypeSpan.textContent = typeText;
+                cardHeader.appendChild(cardTypeSpan);
+                var cardTimeSpan = document.createElement('span');
+                cardTimeSpan.className = 'text-[11px] text-slate-400 font-medium';
+                cardTimeSpan.textContent = timeStr;
+                cardHeader.appendChild(cardTimeSpan);
+                card.appendChild(cardHeader);
+
+                var cardAmountRow = document.createElement('div');
+                cardAmountRow.className = 'flex justify-between items-baseline py-0.5';
+                cardAmountRow.innerHTML = '<span class="text-xs font-semibold text-slate-400 uppercase tracking-wider">流水金额</span>' +
+                    '<span class="text-xl font-bold tracking-tight ' + amountClass + '">' + amountSign + amount + ' <span class="text-xs font-medium text-slate-400">USDT</span></span>';
+                card.appendChild(cardAmountRow);
+
+                var cardCpRow = document.createElement('div');
+                cardCpRow.className = 'flex justify-between items-center bg-slate-50 p-2 rounded-xl text-xs';
+                var cpLabel = document.createElement('span');
+                cpLabel.className = 'text-slate-400 font-medium';
+                cpLabel.textContent = '对手方';
+                cardCpRow.appendChild(cpLabel);
+                var cpRight = document.createElement('div');
+                cpRight.className = 'flex items-center space-x-1 font-mono';
+                var cpShort = document.createElement('span');
+                cpShort.className = 'text-slate-600 font-semibold';
+                cpShort.textContent = shortenAddress(counterparty);
+                cpRight.appendChild(cpShort);
+                var cpCopy = document.createElement('button');
+                cpCopy.className = 'text-blue-500 px-1 font-sans cursor-pointer';
+                cpCopy.textContent = '复制';
+                cpCopy.onclick = function() {
+                    navigator.clipboard.writeText(counterparty);
+                    triggerToast('地址已复制');
+                };
+                cpRight.appendChild(cpCopy);
+                cardCpRow.appendChild(cpRight);
+                card.appendChild(cardCpRow);
+
+                var cardTxRow = document.createElement('div');
+                cardTxRow.className = 'flex justify-between items-center pt-2 text-xs';
+                var txLabel = document.createElement('span');
+                txLabel.className = 'text-slate-400 font-medium';
+                txLabel.textContent = '交易哈希';
+                cardTxRow.appendChild(txLabel);
+                
+                var mobileTxRight = document.createElement('div');
+                mobileTxRight.className = 'flex items-center space-x-2';
+
+                var txLink2 = document.createElement('a');
+                txLink2.href = 'https://tronscan.org/#/transaction/' + tx.transaction_id;
+                txLink2.target = '_blank';
+                txLink2.className = 'font-mono text-blue-500 hover:underline flex items-center space-x-0.5';
+                txLink2.textContent = shortenAddress(tx.transaction_id);
+                var arrow = document.createElement('span');
+                arrow.className = 'text-[10px]';
+                arrow.textContent = '↗';
+                txLink2.appendChild(arrow);
+                mobileTxRight.appendChild(txLink2);
+
+                var mobileTxCopy = document.createElement('button');
+                mobileTxCopy.className = 'text-blue-500 font-sans cursor-pointer text-xs';
+                mobileTxCopy.textContent = '复制';
+                mobileTxCopy.onclick = function() {
+                    navigator.clipboard.writeText(tx.transaction_id);
+                    triggerToast('哈希值已复制');
+                };
+                mobileTxRight.appendChild(mobileTxCopy);
+
+                cardTxRow.appendChild(mobileTxRight);
+                card.appendChild(cardTxRow);
+
+                cardContainer.appendChild(card);
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', function() {
+            loadStateFromHash();
+            updateMotto();
+            setInterval(updateMotto, 10000);
+            fetchTrxPrice();
+        });
+    </script>
+</body>
+</html>
